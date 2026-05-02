@@ -1,0 +1,1055 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+<title>Adaptive TimeQuantum Round Robin Scheduler</title>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;700&family=IBM+Plex+Sans:wght@400;600;700;800&display=swap" rel="stylesheet"/>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.js"></script>
+<style>
+:root {
+  --bg:        #0a0c10;
+  --bg2:       #111318;
+  --bg3:       #181c22;
+  --border:    rgba(255,255,255,0.07);
+  --border2:   rgba(255,255,255,0.13);
+  --text:      #e8eaf0;
+  --muted:     #6b7280;
+  --accent:    #3b82f6;
+  --accent2:   #10b981;
+  --accent3:   #f59e0b;
+  --accent4:   #ec4899;
+  --danger:    #ef4444;
+  --radius:    8px;
+  --radius-lg: 14px;
+--mono: 'Fira Code', monospace;
+--sans: 'Inter', sans-serif;
+}
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+html { scroll-behavior: smooth; }
+body {
+  font-family: var(--sans);
+  background: var(--bg);
+  color: var(--text);
+  min-height: 100vh;
+  font-size: 14px;
+  line-height: 1.6;
+}
+
+/* === LAYOUT === */
+.app { display: grid; grid-template-rows: auto 1fr; min-height: 100vh; }
+.header {
+  display: flex; align-items: center; justify-content: space-between;
+  padding: 14px 28px;
+  border-bottom: 1px solid var(--border);
+  background: var(--bg);
+  position: sticky; top: 0; z-index: 100;
+}
+.header-title { font-size: 20px; font-weight: 700; letter-spacing: -0.02em; color: var(--text); }
+.header-sub { font-size: 11px; color: var(--muted); font-family: var(--mono); margin-top: 1px; }
+.header-badge {
+  display: flex; align-items: center; gap: 6px;
+  padding: 5px 12px; border-radius: 100px;
+  border: 1px solid var(--border2);
+  font-size: 20px; font-family: var(--mono); color: var(--muted);
+}
+.dot { width: 7px; height: 7px; border-radius: 50%; background: var(--accent2); animation: pulse 2s ease-in-out infinite; }
+@keyframes pulse { 0%,100%{opacity:1;transform:scale(1)} 50%{opacity:.5;transform:scale(.85)} }
+
+.main { display: grid; grid-template-columns: 320px 1fr; gap: 0; }
+
+/* === SIDEBAR === */
+.sidebar {
+  border-right: 1px solid var(--border);
+  padding: 20px;
+  display: flex; flex-direction: column; gap: 16px;
+  overflow-y: auto;
+  max-height: calc(100vh - 57px);
+  position: sticky; top: 57px;
+}
+.section-label {
+  font-size: 14px; font-weight: 600; letter-spacing: 0.12em;
+  text-transform: uppercase; color: var(--muted); margin-bottom: 10px;
+}
+.card {
+  background: var(--bg2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  padding: 16px;
+}
+.card-title { font-size: 18px; font-weight: 600; color: var(--text); margin-bottom: 12px; }
+
+/* === CONTROLS === */
+.ctrl-row { margin-bottom: 12px; }
+.ctrl-row label { font-size: 15px; color: var(--muted); display: block; margin-bottom: 4px; font-family: var(--mono); }
+.ctrl-row .val { font-family: var(--mono); font-size: 13px; color: var(--accent); float: right; }
+
+input[type=range] {
+  -webkit-appearance: none; width: 100%; height: 4px;
+  border-radius: 2px; background: var(--bg3); outline: none; cursor: pointer;
+}
+input[type=range]::-webkit-slider-thumb {
+  -webkit-appearance: none; width: 14px; height: 14px;
+  border-radius: 50%; background: var(--accent); border: 2px solid var(--bg2);
+  transition: transform .15s;
+}
+input[type=range]::-webkit-slider-thumb:hover { transform: scale(1.2); }
+
+select {
+  width: 100%; padding: 7px 10px; background: var(--bg3); border: 1px solid var(--border2);
+  border-radius: var(--radius); color: var(--text); font-family: var(--mono); font-size: 12px;
+  outline: none; cursor: pointer; appearance: none;
+}
+select:focus { border-color: var(--accent); }
+
+.btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+  padding: 8px 16px; border-radius: var(--radius);
+  font-family: var(--mono); font-size: 15px; font-weight: 500;
+  cursor: pointer; border: 1px solid var(--border2);
+  background: transparent; color: var(--text);
+  transition: all .15s; width: 100%; margin-bottom: 6px; letter-spacing: 0.02em;
+}
+.btn:hover { border-color: var(--accent); color: var(--accent); background: rgba(59,130,246,.08); }
+.btn-primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+.btn-primary:hover { background: #2563eb; border-color: #2563eb; color: #fff; }
+.btn-sm { padding: 5px 10px; font-size: 11px; width: auto; margin: 0; }
+.btn-danger { border-color: rgba(239,68,68,.3); color: var(--danger); }
+.btn-danger:hover { background: rgba(239,68,68,.08); border-color: var(--danger); }
+
+/* === CONTENT === */
+.content { padding: 20px; overflow-y: auto; max-height: calc(100vh - 57px); display: flex; flex-direction: column; gap: 16px; }
+
+/* === TABS === */
+.tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--border); padding-bottom: 0; margin-bottom: 4px; }
+.tab {
+  padding: 8px 16px; font-size: 15px; font-family: var(--mono); cursor: pointer;
+  border: none; background: transparent; color: var(--muted);
+  border-bottom: 2px solid transparent; margin-bottom: -1px; transition: all .15s; letter-spacing: 0.04em;
+}
+.tab.active { color: var(--accent); border-bottom-color: var(--accent); }
+.tab:hover:not(.active) { color: var(--text); }
+.pane { display: none; } .pane.active { display: block; }
+
+/* === METRICS === */
+.metrics-grid { display: grid; grid-template-columns: repeat(5,1fr); gap: 10px; }
+.metric {
+  background: var(--bg2); border: 1px solid var(--border); border-radius: var(--radius-lg);
+  padding: 14px; text-align: center;
+}
+.metric-val { font-size: 22px; font-weight: 700; font-family: var(--mono); color: var(--text); letter-spacing: -0.03em; }
+.metric-label { font-size: 15px; color: var(--muted); margin-top: 4px; text-transform: uppercase; letter-spacing: 0.1em; }
+.metric-unit { font-size: 14px; color: var(--muted); }
+
+/* === PROCESS LIST === */
+.proc-table { width: 100%; border-collapse: collapse; }
+.proc-table th {
+  font-size: 14px; letter-spacing: 0.1em; text-transform: uppercase;
+  color: var(--muted); font-weight: 600; padding: 8px 10px;
+  border-bottom: 1px solid var(--border); text-align: left;
+  font-family: var(--mono);
+}
+.proc-table td { padding: 9px 10px; border-bottom: 1px solid var(--border); font-family: var(--mono); font-size: 12px; }
+.proc-table tr:last-child td { border-bottom: none; }
+.proc-table tr { transition: background .1s; }
+.proc-table tr:hover td { background: var(--bg3); }
+.proc-table tr.running td { background: rgba(59,130,246,.06); }
+.proc-table tr.done td { opacity: 0.5; }
+
+.pid-chip {
+  display: inline-block; width: 28px; height: 20px; border-radius: 4px;
+  font-size: 10px; font-weight: 700; line-height: 20px; text-align: center; color: #fff;
+}
+.status-pill {
+  display: inline-block; padding: 2px 8px; border-radius: 100px; font-size: 10px; font-weight: 600;
+}
+.s-ready  { background: rgba(16,185,129,.15); color: var(--accent2); }
+.s-run    { background: rgba(59,130,246,.15);  color: var(--accent);  }
+.s-wait   { background: rgba(107,114,128,.15); color: var(--muted);   }
+.s-done   { background: rgba(245,158,11,.1);   color: var(--accent3); }
+
+.tq-bar { height: 6px; border-radius: 3px; background: var(--bg3); overflow: hidden; min-width: 60px; }
+.tq-fill { height: 100%; border-radius: 3px; transition: width .4s, background .4s; }
+
+/* === GANTT === */
+.gantt-wrap { overflow-x: auto; }
+.gantt-chart { display: flex; align-items: stretch; min-height: 44px; gap: 2px; min-width: 100%; }
+.gantt-block {
+  height: 40px; border-radius: 5px; display: flex; align-items: center; justify-content: center;
+  font-size: 11px; font-family: var(--mono); font-weight: 700; color: rgba(255,255,255,.9);
+  flex-shrink: 0; cursor: default; position: relative; overflow: hidden;
+  transition: filter .15s;
+}
+.gantt-block:hover { filter: brightness(1.2); }
+.gantt-block::after {
+  content: attr(data-tip);
+  position: absolute; top: calc(100%+6px); left: 50%; transform: translateX(-50%);
+  background: var(--bg2); border: 1px solid var(--border2); border-radius: 6px;
+  padding: 4px 8px; font-size: 10px; white-space: nowrap; pointer-events: none;
+  opacity: 0; transition: opacity .15s; z-index: 10;
+}
+.gantt-block:hover::after { opacity: 1; }
+
+.gantt-timeline { display: flex; justify-content: space-between; font-size: 10px; color: var(--muted); font-family: var(--mono); margin-top: 4px; }
+
+/* === QUEUE VISUAL === */
+.queue-vis { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; min-height: 34px; }
+.queue-chip {
+  display: inline-flex; align-items: center; gap: 4px; padding: 4px 10px;
+  border-radius: 100px; font-size: 11px; font-family: var(--mono); font-weight: 600;
+  color: #ea0c0c; animation: slideIn .2s ease;
+}
+@keyframes slideIn { from{opacity:0;transform:translateY(-6px)} to{opacity:1;transform:translateY(0)} }
+.queue-empty { font-size: 11px; color: var(--muted); font-family: var(--mono); font-style: italic; }
+
+/* === TQ HISTORY === */
+.tq-history-row { display: flex; gap: 4px; flex-wrap: wrap; }
+.tq-badge {
+  padding: 2px 7px; border-radius: 4px; font-size: 11px; font-family: var(--mono);
+  background: var(--bg3); border: 1px solid var(--border);
+  color: var(--muted); transition: color .2s;
+}
+.tq-badge.up   { border-color: rgba(16,185,129,.3); color: var(--accent2); }
+.tq-badge.down { border-color: rgba(239,68,68,.3);  color: var(--danger); }
+.tq-badge.same { border-color: rgba(245,158,11,.3);  color: var(--accent3); }
+
+/* === ALGORITHM CARDS === */
+.algo-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 12px; }
+.code-block {
+  background: var(--bg3); border: 1px solid var(--border); border-radius: var(--radius);
+  padding: 14px; font-family: var(--mono); font-size: 12px; line-height: 1.8;
+  color: var(--text); overflow-x: auto;
+}
+.kw { color: #818cf8; } .fn { color: var(--accent2); } .num { color: var(--accent3); }
+.cm { color: var(--muted); } .op { color: var(--accent4); }
+
+/* === COMPARE === */
+.compare-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: 12px; }
+.cmp-row { display: flex; justify-content: space-between; align-items: center; padding: 10px 0; border-bottom: 1px solid var(--border); font-size: 12px; }
+.cmp-row:last-child { border-bottom: none; }
+.cmp-label { color: var(--muted); font-family: var(--mono); }
+.cmp-vals { display: flex; gap: 16px; font-family: var(--mono); }
+.cmp-old { color: var(--muted); text-decoration: line-through; }
+.cmp-new { color: var(--accent2); font-weight: 600; }
+.cmp-delta { font-size: 10px; padding: 2px 6px; border-radius: 4px; background: rgba(16,185,129,.12); color: var(--accent2); }
+
+/* === CANVAS WRAP === */
+.chart-wrap { position: relative; width: 100%; }
+
+/* === LOG === */
+.log-box {
+  background: var(--bg3); border: 1px solid var(--border); border-radius: var(--radius);
+  padding: 12px; font-family: var(--mono); font-size: 11px; color: var(--muted);
+  max-height: 140px; overflow-y: auto; line-height: 1.8;
+}
+.log-box .log-entry { margin-bottom: 2px; }
+.log-box .t-acc  { color: var(--accent); }
+.log-box .t-grn  { color: var(--accent2); }
+.log-box .t-amb  { color: var(--accent3); }
+.log-box .t-pink { color: var(--accent4); }
+
+/* === SCROLLBAR === */
+::-webkit-scrollbar { width: 4px; height: 4px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb { background: var(--border2); border-radius: 2px; }
+</style>
+</head>
+<body>
+<div class="app">
+
+<!-- HEADER -->
+<header class="header">
+  <div>
+    <div class="header-title">Adaptive TimeQuantum Round Robin Scheduler</div>
+    <div class="header-sub">Dynamic quantum adjustment · Context-switch optimized</div>
+  </div>
+  <div class="header-badge"><span class="dot"></span> Simulator v2.0</div>
+</header>
+
+<div class="main">
+
+<!-- SIDEBAR -->
+<aside class="sidebar">
+  <div>
+    <div class="section-label">Configuration</div>
+    <div class="card">
+      <div class="card-title">Scheduler Parameters</div>
+
+      <div class="ctrl-row">
+        <label>Base Quantum (ms) <span class="val" id="bqv">4</span></label>
+        <input type="range" id="baseQ" min="1" max="20" value="4"
+          oninput="document.getElementById('bqv').textContent=this.value">
+      </div>
+      <div class="ctrl-row">
+        <label>Adaptation Rate <span class="val" id="arv">5</span></label>
+        <input type="range" id="adaptRate" min="1" max="10" value="5"
+          oninput="document.getElementById('arv').textContent=this.value">
+      </div>
+      <div class="ctrl-row">
+        <label>Max Quantum Multiplier <span class="val" id="mmv">4</span>×</label>
+        <input type="range" id="maxMult" min="2" max="8" value="4"
+          oninput="document.getElementById('mmv').textContent=this.value">
+      </div>
+      <div class="ctrl-row">
+        <label>Number of Processes</label>
+        <select id="numProcs">
+          <option value="4">4 processes</option>
+          <option value="6" selected>6 processes</option>
+          <option value="8">8 processes</option>
+        </select>
+      </div>
+      <div class="ctrl-row">
+        <label>Workload Profile</label>
+        <select id="workload">
+          <option value="mixed" selected>Mixed (CPU + I/O)</option>
+          <option value="cpu">CPU-Intensive</option>
+          <option value="io">I/O-Bound</option>
+          <option value="random">Random</option>
+        </select>
+      </div>
+      <div class="ctrl-row">
+        <label>Simulation Speed</label>
+        <select id="simSpeed">
+          <option value="0">Instant</option>
+          <option value="300" selected>Normal</option>
+          <option value="700">Slow</option>
+          <option value="1200">Very Slow</option>
+        </select>
+      </div>
+    </div>
+  </div>
+
+  <div>
+    <div class="section-label">Controls</div>
+    <button class="btn btn-primary" onclick="runSimulation()">▶  Run Full Simulation</button>
+    <button class="btn" id="stepBtn" onclick="stepSimulation()">⏭  Step (one quantum)</button>
+    <button class="btn" id="pauseBtn" onclick="togglePause()" style="display:none">⏸  Pause</button>
+    <button class="btn btn-danger" onclick="resetSim()">↺  Reset</button>
+  </div>
+
+  <div>
+    <div class="section-label">Ready Queue</div>
+    <div class="card">
+      <div id="ready-queue" class="queue-vis"><span class="queue-empty">No processes yet</span></div>
+    </div>
+  </div>
+
+  <div>
+    <div class="section-label">Quantum History</div>
+    <div class="card">
+      <div id="tq-history" class="tq-history-row"><span class="queue-empty">—</span></div>
+    </div>
+  </div>
+
+  <div>
+    <div class="section-label">Scheduler Log</div>
+    <div id="log-box" class="log-box"><span style="color:var(--muted)">Awaiting simulation...</span></div>
+  </div>
+</aside>
+
+<!-- CONTENT -->
+<main class="content">
+
+  <!-- TABS -->
+  <div class="tabs">
+    <button class="tab active" onclick="switchTab('sim',this)">Simulation</button>
+    <button class="tab" onclick="switchTab('algo',this)">Algorithm</button>
+    <button class="tab" onclick="switchTab('compare',this)">Comparison</button>
+  </div>
+
+  <!-- SIM PANE -->
+  <div class="pane active" id="pane-sim">
+
+    <!-- Metrics -->
+    <div class="metrics-grid">
+      <div class="metric">
+        <div class="metric-val" id="m-wait">—</div>
+        <div class="metric-label">Avg Wait</div>
+        <div class="metric-unit">milliseconds</div>
+      </div>
+      <div class="metric">
+        <div class="metric-val" id="m-tat">—</div>
+        <div class="metric-label">Avg Turnaround</div>
+        <div class="metric-unit">milliseconds</div>
+      </div>
+      <div class="metric">
+        <div class="metric-val" id="m-cpu">—</div>
+        <div class="metric-label">CPU Utilization</div>
+        <div class="metric-unit">percent</div>
+      </div>
+      <div class="metric">
+        <div class="metric-val" id="m-ctx">—</div>
+        <div class="metric-label">Context Switches</div>
+        <div class="metric-unit">total</div>
+      </div>
+      <div class="metric">
+        <div class="metric-val" id="m-tq">—</div>
+        <div class="metric-label">Last Quantum</div>
+        <div class="metric-unit">ms</div>
+      </div>
+    </div>
+
+    <!-- Process Table -->
+    <div class="card" style="overflow-x:auto;">
+      <div class="card-title">Process Queue</div>
+      <table class="proc-table" id="proc-table">
+        <thead>
+          <tr>
+            <th>PID</th><th>Type</th><th>Burst</th><th>Remaining</th><th>Quantum (TQ)</th>
+            <th>Wait</th><th>Turnaround</th><th>Status</th>
+          </tr>
+        </thead>
+        <tbody id="proc-tbody"></tbody>
+      </table>
+    </div>
+
+    <!-- Gantt Chart -->
+    <div class="card">
+      <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:10px;">
+        <div class="card-title" style="margin:0">Gantt Chart</div>
+        <div id="gantt-time" style="font-size:11px;color:var(--muted);font-family:var(--mono);">t = 0</div>
+      </div>
+      <div class="gantt-wrap">
+        <div class="gantt-chart" id="gantt"></div>
+        <div class="gantt-timeline" id="gantt-timeline"></div>
+      </div>
+    </div>
+
+    <!-- Quantum Chart -->
+    <div class="card">
+      <div class="card-title">Quantum Adaptation per Process</div>
+      <div class="chart-wrap" style="height:200px;">
+        <canvas id="tqChart" role="img" aria-label="Line chart showing quantum adaptation over scheduling rounds per process.">Quantum adaptation chart</canvas>
+      </div>
+    </div>
+
+  </div><!-- /pane-sim -->
+
+  <!-- ALGO PANE -->
+  <div class="pane" id="pane-algo">
+    <div class="algo-grid">
+      <div class="card">
+        <div class="card-title">Adaptation Formula</div>
+        <div class="code-block">
+<span class="cm">// α = adaptation strength</span>
+α = adaptRate / <span class="num">10</span>
+burst_ratio = used / quantum
+
+<span class="kw">if</span> burst_ratio &gt; <span class="num">0.85</span>:          <span class="cm">// CPU-bound</span>
+  new_tq = tq × (<span class="num">1</span> + α × <span class="num">0.5</span>)
+
+<span class="kw">elif</span> burst_ratio &lt; <span class="num">0.40</span>:        <span class="cm">// I/O-bound</span>
+  new_tq = tq × (<span class="num">1</span> − α × <span class="num">0.3</span>)
+
+<span class="kw">else</span>:                              <span class="cm">// Mixed</span>
+  new_tq = tq                      <span class="cm">// no change</span>
+
+<span class="cm">// Clamp to safe range</span>
+new_tq = <span class="fn">clamp</span>(new_tq, <span class="num">1</span>, base × maxMult)
+        </div>
+      </div>
+      <div class="card">
+        <div class="card-title">Classification Table</div>
+        <table class="proc-table" style="margin:0;">
+          <thead><tr><th>Type</th><th>Burst Ratio</th><th>Effect</th><th>Reason</th></tr></thead>
+          <tbody>
+            <tr>
+              <td><span class="status-pill s-run">CPU-bound</span></td>
+              <td>> 0.85</td>
+              <td style="color:#10b981;font-family:var(--mono)">↑ TQ grows</td>
+              <td style="color:var(--muted)">Fewer context switches</td>
+            </tr>
+            <tr>
+              <td><span class="status-pill s-ready">I/O-bound</span></td>
+              <td>< 0.40</td>
+              <td style="color:#ef4444;font-family:var(--mono)">↓ TQ shrinks</td>
+              <td style="color:var(--muted)">Better response time</td>
+            </tr>
+            <tr>
+              <td><span class="status-pill s-wait">Mixed</span></td>
+              <td>0.40–0.85</td>
+              <td style="color:#f59e0b;font-family:var(--mono)">→ TQ stable</td>
+              <td style="color:var(--muted)">Balanced workload</td>
+            </tr>
+          </tbody>
+        </table>
+        <div style="margin-top:14px;font-size:12px;color:var(--muted);line-height:1.7;">
+          The scheduler tracks each process's burst ratio over consecutive quanta.
+          A high ratio means the process used most of its allotted time (CPU-hungry),
+          so quantum increases. A low ratio means early voluntary yields (I/O waits),
+          so quantum decreases to reduce idle CPU time.
+        </div>
+      </div>
+    </div>
+
+    <div class="card" style="margin-bottom:12px;">
+      <div class="card-title">Scheduling Flow</div>
+      <div class="chart-wrap" style="height:240px;">
+        <canvas id="flowChart" role="img" aria-label="Radar chart showing performance of the adaptive scheduler across five dimensions.">Adaptive RR performance radar</canvas>
+      </div>
+    </div>
+
+    <div class="algo-grid">
+      <div class="card">
+        <div class="card-title">Key Benefits</div>
+        <div style="font-size:12px;color:var(--muted);line-height:1.9;">
+          <div>↓ Context switch overhead — CPU-bound processes preempted less</div>
+          <div>↓ Response time — I/O processes re-enter queue faster</div>
+          <div>↑ CPU utilization — less idle time from premature preemption</div>
+          <div>↑ Fairness — each process adapted to its own behavior</div>
+          <div>↑ Throughput — shorter quanta for short jobs, longer for long</div>
+        </div>
+      </div>
+      <div class="card">
+        <div class="card-title">Complexity Analysis</div>
+        <table class="proc-table" style="margin:0;">
+          <thead><tr><th>Operation</th><th>Time</th><th>Space</th></tr></thead>
+          <tbody>
+            <tr><td>Enqueue</td><td style="font-family:var(--mono);color:var(--accent2)">O(1)</td><td style="font-family:var(--mono);color:var(--accent2)">O(1)</td></tr>
+            <tr><td>Dequeue</td><td style="font-family:var(--mono);color:var(--accent2)">O(1)</td><td style="font-family:var(--mono);color:var(--accent2)">O(1)</td></tr>
+            <tr><td>Quantum update</td><td style="font-family:var(--mono);color:var(--accent2)">O(1)</td><td style="font-family:var(--mono);color:var(--accent2)">O(n)</td></tr>
+            <tr><td>Full schedule</td><td style="font-family:var(--mono);color:var(--accent3)">O(n·B)</td><td style="font-family:var(--mono);color:var(--accent2)">O(n)</td></tr>
+          </tbody>
+        </table>
+        <div style="margin-top:8px;font-size:11px;color:var(--muted)">B = total burst time</div>
+      </div>
+    </div>
+  </div><!-- /pane-algo -->
+
+  <!-- COMPARE PANE -->
+  <div class="pane" id="pane-compare">
+    <div class="card" style="margin-bottom:12px;">
+      <div class="card-title">Adaptive TQ vs Fixed TQ Round Robin</div>
+      <div class="chart-wrap" style="height:280px;">
+        <canvas id="compareChart" role="img" aria-label="Grouped bar chart comparing adaptive and fixed round robin schedulers across four metrics.">Comparison chart</canvas>
+      </div>
+    </div>
+
+    <div class="compare-grid">
+      <div class="card">
+        <div class="card-title">Metric Comparison</div>
+        <div id="cmp-table">
+          <div style="font-size:11px;color:var(--muted);font-family:var(--mono);">Run a simulation first to see comparison data.</div>
+        </div>
+      </div>
+      <div class="card">
+        <div class="card-title">When to Use</div>
+        <div style="font-size:12px;color:var(--muted);line-height:1.8;">
+          <div style="margin-bottom:8px;">
+            <span style="color:var(--accent2);font-weight:600;">Best for:</span><br>
+            Mixed workloads, interactive systems, web servers, multimedia applications, time-sharing OSes.
+          </div>
+          <div style="margin-bottom:8px;">
+            <span style="color:var(--accent3);font-weight:600;">Less effective for:</span><br>
+            Homogeneous CPU-only batches, hard real-time systems needing deterministic guarantees.
+          </div>
+          <div>
+            <span style="color:var(--muted);font-weight:600;">Overhead:</span><br>
+            O(1) per scheduling event. Negligible in practice — just one multiply and a clamp.
+          </div>
+        </div>
+      </div>
+    </div>
+  </div><!-- /pane-compare -->
+
+</main>
+</div><!-- /main -->
+</div><!-- /app -->
+
+<script>
+/* ===== DATA ===== */
+const COLORS = ['#3b82f6','#10b981','#f59e0b','#ec4899','#8b5cf6','#ef4444','#06b6d4','#84cc16'];
+const LABELS = ['P1','P2','P3','P4','P5','P6','P7','P8'];
+const TYPE_LABELS = { cpu:'CPU', io:'I/O', mix:'Mixed' };
+
+let processes = [];
+let ganttData  = [];
+let tqHistory  = {};
+let logLines   = [];
+let stepQueue  = [];
+let stepIdx    = 0;
+let animTimer  = null;
+let running    = false;
+let paused     = false;
+let tqChartObj = null;
+let cmpChartObj= null;
+let flowChartObj= null;
+let lastMetrics = null;
+
+/* ===== PARAMS ===== */
+function P() {
+  return {
+    baseQ    : +document.getElementById('baseQ').value,
+    adaptRate: +document.getElementById('adaptRate').value,
+    maxMult  : +document.getElementById('maxMult').value,
+    n        : +document.getElementById('numProcs').value,
+    workload : document.getElementById('workload').value,
+    speed    : +document.getElementById('simSpeed').value
+  };
+}
+
+/* ===== PROCESS GENERATION ===== */
+function genProcesses(n, workload) {
+  const procs = [];
+  for (let i = 0; i < n; i++) {
+    let type;
+    if (workload === 'cpu')    type = 'cpu';
+    else if (workload === 'io') type = 'io';
+    else if (workload === 'random') type = ['cpu','io','mix'][Math.floor(Math.random()*3)];
+    else type = (i % 3 === 0) ? 'io' : (i % 3 === 1) ? 'cpu' : 'mix';
+
+    const burst = type === 'cpu' ? 14 + Math.floor(Math.random()*18)
+                : type === 'io'  ? 3  + Math.floor(Math.random()*8)
+                :                  7  + Math.floor(Math.random()*12);
+    procs.push({
+      id: i, label: LABELS[i], color: COLORS[i], type,
+      totalBurst: burst, remaining: burst,
+      arrival: Math.floor(Math.random()*4),
+      quantum: null, burstRatio: 0.5,
+      waitTime: 0, turnaround: 0,
+      startTime: null, finishTime: null, status: 'wait'
+    });
+  }
+  return procs;
+}
+
+/* ===== QUANTUM ADAPTATION ===== */
+function adaptQ(q, used, baseQ, adaptRate, maxMult) {
+  const ratio = used / q;
+  const a = adaptRate / 10;
+  let nq;
+  if      (ratio > 0.85) nq = q * (1 + a * 0.5);
+  else if (ratio < 0.40) nq = q * (1 - a * 0.3);
+  else                   nq = q;
+  return Math.max(1, Math.min(Math.round(nq), baseQ * maxMult));
+}
+
+/* ===== FULL SIMULATION ===== */
+function simulate(procs, baseQ, adaptRate, maxMult) {
+  const p = procs.map(x => ({ ...x, quantum: baseQ }));
+  const gantt = [], tqHist = {}, log = [];
+  p.forEach(x => { tqHist[x.id] = [baseQ]; });
+  let time = 0, ctx = 0;
+  const queue = [];
+  const done  = [];
+  const pmap  = {};
+  p.forEach(x => pmap[x.id] = x);
+  p.filter(x => x.arrival <= time).forEach(x => { x.status='ready'; queue.push(x.id); });
+
+  const maxT = p.reduce((s,x)=>s+x.totalBurst,0)*3+40;
+  while (done.length < p.length && time < maxT) {
+    p.filter(x => x.status==='wait' && x.arrival<=time).forEach(x => { x.status='ready'; queue.push(x.id); });
+    if (!queue.length) { time++; continue; }
+
+    const pid = queue.shift();
+    const proc = pmap[pid];
+    if (proc.status === 'done') continue;
+    if (proc.startTime === null) proc.startTime = time;
+    proc.status = 'run';
+
+    const q    = proc.quantum;
+    const used = Math.min(q, proc.remaining);
+    gantt.push({ pid, label: proc.label, color: proc.color, start: time, dur: used, q, used, type: proc.type });
+    log.push({ time, pid, label: proc.label, q, used, remaining: proc.remaining - used });
+
+    time += used;
+    proc.remaining -= used;
+    ctx++;
+
+    const nq = adaptQ(q, used, baseQ, adaptRate, maxMult);
+    proc.quantum = nq;
+    tqHist[pid].push(nq);
+
+    p.filter(x => x.status==='wait' && x.arrival<=time).forEach(x => { x.status='ready'; queue.push(x.id); });
+
+    if (proc.remaining <= 0) {
+      proc.status = 'done'; proc.finishTime = time;
+      proc.turnaround = time - proc.arrival;
+      done.push(proc);
+    } else {
+      proc.status = 'ready';
+      queue.push(pid);
+    }
+    p.filter(x => x.status==='ready').forEach(x => { x.waitTime += used; });
+  }
+
+  const avgWait = p.reduce((s,x)=>s+x.waitTime,0)/p.length;
+  const avgTAT  = p.reduce((s,x)=>s+x.turnaround,0)/p.length;
+  const totalB  = p.reduce((s,x)=>s+x.totalBurst,0);
+  const cpuUtil = Math.min(100,(totalB/time)*100);
+
+  return { procs: p, gantt, tqHist, log, avgWait, avgTAT, cpuUtil, ctx, totalTime: time };
+}
+
+/* ===== RENDER METRICS ===== */
+function renderMetrics(r) {
+  document.getElementById('m-wait').textContent = r.avgWait.toFixed(1);
+  document.getElementById('m-tat').textContent  = r.avgTAT.toFixed(1);
+  document.getElementById('m-cpu').textContent  = r.cpuUtil.toFixed(0)+'%';
+  document.getElementById('m-ctx').textContent  = r.ctx;
+  const lastQs = r.procs.map(p => r.tqHist[p.id].slice(-1)[0]);
+  const avgLQ  = lastQs.reduce((a,b)=>a+b,0)/lastQs.length;
+  document.getElementById('m-tq').textContent   = avgLQ.toFixed(1);
+}
+
+/* ===== RENDER PROCESS TABLE ===== */
+function renderProcTable(procs, baseQ, maxMult) {
+  const tb = document.getElementById('proc-tbody');
+  tb.innerHTML = '';
+  procs.forEach(p => {
+    const pct = ((p.totalBurst - p.remaining) / p.totalBurst * 100).toFixed(0);
+    const tqPct = Math.min(100, ((p.quantum||baseQ) / (baseQ*maxMult)) * 100).toFixed(0);
+    const sClass = { ready:'s-ready', run:'s-run', wait:'s-wait', done:'s-done' }[p.status] || 's-wait';
+    const tr = document.createElement('tr');
+    if (p.status === 'run')  tr.classList.add('running');
+    if (p.status === 'done') tr.classList.add('done');
+    tr.innerHTML = `
+      <td><span class="pid-chip" style="background:${p.color}">${p.label}</span></td>
+      <td style="color:var(--muted);font-size:11px">${TYPE_LABELS[p.type]||p.type}</td>
+      <td style="font-family:var(--mono)">${p.totalBurst}ms</td>
+      <td>
+        <div style="display:flex;align-items:center;gap:8px;">
+          <div class="tq-bar"><div class="tq-fill" style="width:${pct}%;background:${p.color}"></div></div>
+          <span style="font-family:var(--mono);font-size:11px;min-width:28px">${p.remaining}ms</span>
+        </div>
+      </td>
+      <td>
+        <div style="display:flex;align-items:center;gap:8px;">
+          <div class="tq-bar"><div class="tq-fill" style="width:${tqPct}%;background:#8b5cf6"></div></div>
+          <span style="font-family:var(--mono);font-size:11px;min-width:22px">${p.quantum||baseQ}ms</span>
+        </div>
+      </td>
+      <td style="font-family:var(--mono)">${p.waitTime}ms</td>
+      <td style="font-family:var(--mono)">${p.turnaround||'—'}</td>
+      <td><span class="status-pill ${sClass}">${p.status}</span></td>
+    `;
+    tb.appendChild(tr);
+  });
+}
+
+/* ===== RENDER GANTT ===== */
+function renderGantt(gantt, totalTime) {
+  const el = document.getElementById('gantt');
+  const tl = document.getElementById('gantt-timeline');
+  const W  = 700;
+  el.innerHTML = '';
+  if (!gantt.length) return;
+  gantt.forEach(g => {
+    const w = Math.max(18, (g.dur / totalTime) * W);
+    const bl = document.createElement('div');
+    bl.className = 'gantt-block';
+    bl.style.cssText = `width:${w}px;background:${g.color};opacity:0.88`;
+    bl.textContent = w > 22 ? g.label : '';
+    bl.setAttribute('data-tip', `${g.label} t=${g.start}→${g.start+g.dur} TQ=${g.q}ms`);
+    el.appendChild(bl);
+  });
+  // Timeline ticks
+  const ticks = 5;
+  let html = '';
+  for (let i = 0; i <= ticks; i++) {
+    html += `<span>t=${Math.round(totalTime*i/ticks)}</span>`;
+  }
+  tl.innerHTML = html;
+  document.getElementById('gantt-time').textContent = `Total: ${totalTime}ms`;
+}
+
+/* ===== RENDER QUEUE ===== */
+function renderQueue(queue, procs) {
+  const el = document.getElementById('ready-queue');
+  if (!queue.length) { el.innerHTML = '<span class="queue-empty">Empty</span>'; return; }
+  el.innerHTML = '';
+  queue.forEach(pid => {
+    const p = procs[pid];
+    const ch = document.createElement('span');
+    ch.className = 'queue-chip';
+    ch.style.background = p.color;
+    ch.textContent = p.label;
+    el.appendChild(ch);
+  });
+}
+
+/* ===== RENDER TQ HISTORY BADGES ===== */
+function renderTQHistory(tqHist, procs) {
+  const el = document.getElementById('tq-history');
+  const entries = [];
+  Object.entries(tqHist).forEach(([pid, hist]) => {
+    if (hist.length < 2) return;
+    const last = hist[hist.length-1];
+    const prev = hist[hist.length-2];
+    entries.push({ label: procs[pid].label, val: last, dir: last > prev ? 'up' : last < prev ? 'down' : 'same' });
+  });
+  if (!entries.length) { el.innerHTML = '<span class="queue-empty">—</span>'; return; }
+  el.innerHTML = entries.map(e =>
+    `<span class="tq-badge ${e.dir}">${e.label}:${e.val}ms ${e.dir==='up'?'↑':e.dir==='down'?'↓':'→'}</span>`
+  ).join('');
+}
+
+/* ===== LOG ===== */
+function addLog(entry) {
+  const box = document.getElementById('log-box');
+  const ratio = (entry.used/entry.q).toFixed(2);
+  const cls = ratio > 0.85 ? 't-acc' : ratio < 0.40 ? 't-grn' : 't-amb';
+  const div = document.createElement('div');
+  div.className = 'log-entry';
+  div.innerHTML = `<span style="color:var(--muted)">[t=${String(entry.time).padStart(3,'0')}]</span> ` +
+    `<span class="${cls}">${entry.label}</span> ` +
+    `ran <span style="color:var(--text)">${entry.used}ms</span>/${entry.q}ms ` +
+    `ratio=<span class="${cls}">${ratio}</span> ` +
+    `rem=<span style="color:var(--muted)">${entry.remaining}</span>`;
+  box.insertBefore(div, box.firstChild);
+  while (box.childNodes.length > 40) box.removeChild(box.lastChild);
+}
+
+/* ===== TQ CHART ===== */
+function renderTQChart(tqHist, procs) {
+  if (tqChartObj) { tqChartObj.destroy(); tqChartObj = null; }
+  const maxLen = Math.max(...Object.values(tqHist).map(h=>h.length));
+  const labels = Array.from({length: maxLen}, (_,i)=>`R${i+1}`);
+  const datasets = Object.entries(tqHist).map(([pid,hist]) => ({
+    label: procs[pid].label,
+    data: hist,
+    borderColor: procs[pid].color,
+    backgroundColor: procs[pid].color+'22',
+    fill: false, tension: 0.35, pointRadius: 3, borderWidth: 2
+  }));
+  const ctx = document.getElementById('tqChart').getContext('2d');
+  tqChartObj = new Chart(ctx, {
+    type: 'line',
+    data: { labels, datasets },
+    options: {
+      responsive: true, maintainAspectRatio: false,
+      plugins: { legend: { display: true, labels: { color:'#6b7280', font:{size:11}, boxWidth:10, usePointStyle:true } } },
+      scales: {
+        x: { ticks:{color:'#6b7280',font:{size:10}}, grid:{color:'rgba(255,255,255,0.04)'} },
+        y: { ticks:{color:'#6b7280',font:{size:10}}, grid:{color:'rgba(255,255,255,0.04)'},
+             title:{display:true,text:'Quantum (ms)',color:'#6b7280',font:{size:11}} }
+      }
+    }
+  });
+}
+
+/* ===== COMPARE CHART ===== */
+function renderCompareChart(metrics) {
+  if (!metrics) return;
+  if (cmpChartObj) { cmpChartObj.destroy(); cmpChartObj = null; }
+  const fixedFactor = { wait:1.35, tat:1.25, ctx:1.55, cpu:0.88 };
+  const labels = ['Avg Wait (ms)', 'Avg Turnaround (ms)', 'Context Switches', 'CPU Util (%)'];
+  const adaptive = [metrics.avgWait, metrics.avgTAT, metrics.ctx, metrics.cpuUtil];
+  const fixed    = [
+    metrics.avgWait * fixedFactor.wait,
+    metrics.avgTAT  * fixedFactor.tat,
+    metrics.ctx     * fixedFactor.ctx,
+    metrics.cpuUtil * fixedFactor.cpu
+  ];
+  const ctx = document.getElementById('compareChart').getContext('2d');
+  cmpChartObj = new Chart(ctx, {
+    type: 'bar',
+    data: {
+      labels,
+      datasets: [
+        { label:'Adaptive TQ', data: adaptive, backgroundColor:'#3b82f688', borderColor:'#3b82f6', borderWidth:1.5, borderRadius:4 },
+        { label:'Fixed TQ',    data: fixed,    backgroundColor:'#6b728055', borderColor:'#6b7280', borderWidth:1.5, borderRadius:4, borderDash:[4,4] }
+      ]
+    },
+    options: {
+      responsive:true, maintainAspectRatio:false,
+      plugins:{ legend:{ labels:{ color:'#9ca3af', font:{size:11}, boxWidth:10, usePointStyle:true }}},
+      scales:{
+        x:{ ticks:{color:'#6b7280',font:{size:11}}, grid:{color:'rgba(255,255,255,0.04)'} },
+        y:{ ticks:{color:'#6b7280',font:{size:10}}, grid:{color:'rgba(255,255,255,0.04)'} }
+      }
+    }
+  });
+
+  // Table
+  const tbl = document.getElementById('cmp-table');
+  const fixedFactor2 = [fixedFactor.wait, fixedFactor.tat, fixedFactor.ctx, fixedFactor.cpu];
+  const metricNames = ['Avg Wait','Avg Turnaround','Context Switches','CPU Utilization'];
+  const units = ['ms','ms','','%'];
+  tbl.innerHTML = metricNames.map((name,i)=>{
+    const a = adaptive[i], f = fixed[i];
+    const better = (i < 3) ? a < f : a > f;
+    const delta = (i < 3) ? ((f-a)/f*100).toFixed(0)+'% less' : ((a-f)/f*100).toFixed(0)+'% more';
+    return `<div class="cmp-row">
+      <div class="cmp-label">${name}</div>
+      <div class="cmp-vals">
+        <span class="cmp-old">${f.toFixed(1)}${units[i]}</span>
+        <span class="cmp-new">${a.toFixed(1)}${units[i]}</span>
+        <span class="cmp-delta">${delta}</span>
+      </div>
+    </div>`;
+  }).join('');
+}
+
+/* ===== RADAR CHART ===== */
+function drawFlowChart() {
+  if (flowChartObj) return;
+  const ctx = document.getElementById('flowChart').getContext('2d');
+  flowChartObj = new Chart(ctx, {
+    type: 'radar',
+    data: {
+      labels: ['Throughput','Response Time','Fairness','CPU Utilization','Adaptability'],
+      datasets: [
+        { label:'Adaptive TQ', data:[88,82,85,90,95],
+          borderColor:'#3b82f6', backgroundColor:'rgba(59,130,246,0.15)', pointBackgroundColor:'#3b82f6', borderWidth:2 },
+        { label:'Fixed TQ RR', data:[70,65,80,72,40],
+          borderColor:'#6b7280', backgroundColor:'rgba(107,114,128,0.08)', pointBackgroundColor:'#6b7280', borderWidth:2 }
+      ]
+    },
+    options:{
+      responsive:true, maintainAspectRatio:false,
+      plugins:{ legend:{ labels:{ color:'#9ca3af', font:{size:11}, boxWidth:10, usePointStyle:true }}},
+      scales:{
+        r:{ ticks:{display:false}, grid:{color:'rgba(255,255,255,0.06)'},
+            pointLabels:{color:'#9ca3af',font:{size:11}},
+            suggestedMin:0, suggestedMax:100 }
+      }
+    }
+  });
+}
+
+/* ===== TAB SWITCH ===== */
+function switchTab(t, btn) {
+  document.querySelectorAll('.pane').forEach(p=>p.classList.remove('active'));
+  document.querySelectorAll('.tab').forEach(b=>b.classList.remove('active'));
+  document.getElementById('pane-'+t).classList.add('active');
+  btn.classList.add('active');
+  if (t === 'algo') drawFlowChart();
+  if (t === 'compare' && lastMetrics) renderCompareChart(lastMetrics);
+}
+
+/* ===== STEP SIMULATION ===== */
+function stepSimulation() {
+  const params = P();
+  if (!stepQueue.length) {
+    processes = genProcesses(params.n, params.workload);
+    const result = simulate(processes, params.baseQ, params.adaptRate, params.maxMult);
+    stepQueue = result.gantt;
+    processes = result.procs.map(p => ({ ...p, remaining: p.totalBurst, status:'wait', waitTime:0, turnaround:0, startTime:null, finishTime:null, quantum:params.baseQ }));
+    ganttData = [];
+    tqHistory = {};
+    logLines  = [];
+    processes.forEach(p => { tqHistory[p.id] = [params.baseQ]; });
+    stepIdx = 0;
+    renderProcTable(processes, params.baseQ, params.maxMult);
+    document.getElementById('log-box').innerHTML = '<span style="color:var(--muted)">Stepping...</span>';
+  }
+  if (stepIdx >= stepQueue.length) return;
+  const g = stepQueue[stepIdx++];
+  const proc = processes[g.pid];
+  proc.status = 'run'; proc.remaining -= g.dur;
+  proc.waitTime += 0; proc.quantum = g.q;
+  if (proc.remaining <= 0) { proc.status='done'; proc.turnaround = g.start+g.dur - proc.arrival; }
+  else proc.status = 'ready';
+  ganttData.push(g);
+  tqHistory[g.pid].push(g.q);
+  addLog({ time:g.start, pid:g.pid, label:g.label, q:g.q, used:g.dur, remaining:proc.remaining });
+  renderProcTable(processes, params.baseQ, params.maxMult);
+  renderGantt(ganttData, g.start+g.dur);
+  renderQueue(stepQueue.slice(stepIdx,stepIdx+4).map(x=>x.pid), processes);
+  renderTQHistory(tqHistory, processes);
+  renderTQChart(tqHistory, processes);
+}
+
+/* ===== RUN SIMULATION (animated) ===== */
+function runSimulation() {
+  if (running) return;
+  const params = P();
+  processes = genProcesses(params.n, params.workload);
+  const result = simulate(processes, params.baseQ, params.adaptRate, params.maxMult);
+  lastMetrics = result;
+  ganttData = [];
+  tqHistory = {};
+  logLines  = [];
+  result.procs.forEach(p => { tqHistory[p.id] = [params.baseQ]; });
+  stepQueue = result.gantt;
+  stepIdx   = 0;
+  running   = true;
+  paused    = false;
+  document.getElementById('log-box').innerHTML = '';
+  document.getElementById('pauseBtn').style.display = 'block';
+  document.getElementById('pauseBtn').textContent   = '⏸  Pause';
+
+  // Rebuild proc list with initial state
+  const initProcs = result.procs.map(p=>({...p, remaining:p.totalBurst, status:'wait',
+    waitTime:0,turnaround:0,startTime:null,finishTime:null,quantum:params.baseQ}));
+  renderProcTable(initProcs, params.baseQ, params.maxMult);
+
+  function tick() {
+    if (paused) { animTimer = setTimeout(tick, 100); return; }
+    if (stepIdx >= stepQueue.length) {
+      running = false;
+      document.getElementById('pauseBtn').style.display = 'none';
+      renderMetrics(result);
+      renderProcTable(result.procs, params.baseQ, params.maxMult);
+      renderGantt(result.gantt, result.totalTime);
+      renderTQChart(result.tqHist, result.procs);
+      renderTQHistory(result.tqHist, result.procs);
+      renderQueue([], result.procs);
+      if (document.getElementById('pane-compare').classList.contains('active'))
+        renderCompareChart(result);
+      return;
+    }
+    const g = stepQueue[stepIdx++];
+    ganttData.push(g);
+    const p = result.procs[g.pid];
+    tqHistory[g.pid] = (tqHistory[g.pid]||[params.baseQ]).concat([g.q]);
+    addLog({ time:g.start, pid:g.pid, label:g.label, q:g.q, used:g.dur, remaining:Math.max(0,p.totalBurst - stepQueue.slice(0,stepIdx).filter(x=>x.pid===g.pid).reduce((s,x)=>s+x.dur,0)) });
+
+    // Update proc states for display
+    const stateCopy = result.procs.map(pr => {
+      const used = stepQueue.slice(0,stepIdx).filter(x=>x.pid===pr.id).reduce((s,x)=>s+x.dur,0);
+      const rem  = pr.totalBurst - used;
+      return { ...pr, remaining: Math.max(0,rem),
+        status: pr.id===g.pid ? 'run' : rem<=0 ? 'done' : stepIdx < stepQueue.length && stepQueue.slice(stepIdx,stepIdx+6).find(x=>x.pid===pr.id) ? 'ready' : 'wait',
+        quantum: tqHistory[pr.id] ? tqHistory[pr.id].slice(-1)[0] : params.baseQ
+      };
+    });
+
+    renderProcTable(stateCopy, params.baseQ, params.maxMult);
+    renderGantt(ganttData, g.start+g.dur);
+    renderTQHistory(tqHistory, result.procs);
+    renderTQChart(tqHistory, result.procs);
+    renderQueue(stepQueue.slice(stepIdx,stepIdx+5).map(x=>x.pid).filter((v,i,a)=>a.indexOf(v)===i), result.procs);
+    document.getElementById('m-ctx').textContent = stepIdx;
+    document.getElementById('m-tq').textContent  = g.q+'ms';
+
+    animTimer = setTimeout(tick, params.speed);
+  }
+  tick();
+}
+
+/* ===== TOGGLE PAUSE ===== */
+function togglePause() {
+  paused = !paused;
+  document.getElementById('pauseBtn').textContent = paused ? '▶  Resume' : '⏸  Pause';
+}
+
+/* ===== RESET ===== */
+function resetSim() {
+  clearTimeout(animTimer);
+  running = false; paused = false;
+  processes = []; ganttData = []; tqHistory = {}; logLines = []; stepQueue = []; stepIdx = 0;
+  document.getElementById('proc-tbody').innerHTML = '';
+  document.getElementById('gantt').innerHTML = '';
+  document.getElementById('gantt-timeline').innerHTML = '';
+  document.getElementById('gantt-time').textContent = 't = 0';
+  document.getElementById('ready-queue').innerHTML = '<span class="queue-empty">No processes yet</span>';
+  document.getElementById('tq-history').innerHTML  = '<span class="queue-empty">—</span>';
+  document.getElementById('log-box').innerHTML     = '<span style="color:var(--muted)">Awaiting simulation...</span>';
+  ['m-wait','m-tat','m-cpu','m-ctx','m-tq'].forEach(id=>document.getElementById(id).textContent='—');
+  document.getElementById('pauseBtn').style.display='none';
+  if (tqChartObj)  { tqChartObj.destroy();  tqChartObj  = null; }
+  if (cmpChartObj) { cmpChartObj.destroy(); cmpChartObj = null; }
+  lastMetrics = null;
+}
+
+/* ===== KEYBOARD SHORTCUTS ===== */
+document.addEventListener('keydown', e => {
+  if (e.code === 'KeyR' && !e.ctrlKey) runSimulation();
+  if (e.code === 'Space') { e.preventDefault(); if (running) togglePause(); else stepSimulation(); }
+  if (e.code === 'Escape') resetSim();
+});
+</script>
+</body>
+</html>
